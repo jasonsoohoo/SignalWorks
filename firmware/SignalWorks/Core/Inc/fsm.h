@@ -6,10 +6,14 @@
 
 typedef enum {
     STATE_IDLE,
-    STATE_RECORDING,
+    STATE_PREPARING,
     STATE_READY,
+    STATE_CAPTURE,
+    STATE_RECORDING,
+    STATE_FINALIZING,
+    STATE_COMPLETE,
     STATE_EXPORTING,
-    STATE_ERROR
+    STATE_ERROR,
 } RecorderState_t;
 
 typedef struct {
@@ -19,6 +23,8 @@ typedef struct {
     bool captureComplete;
     bool exportComplete;
     bool systemError;
+    bool prepComplete;
+    bool finalizeComplete;
 } RecorderInputs_t;
 
 void FSM_Init(void);
