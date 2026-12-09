@@ -3,12 +3,12 @@
 
 #include <stdint.h>
 #include <stdbool.h>
+#include <stddef.h>
 
 typedef enum {
     STATE_IDLE,
     STATE_PREPARING,
     STATE_READY,
-    STATE_CAPTURE,
     STATE_RECORDING,
     STATE_FINALIZING,
     STATE_COMPLETE,
