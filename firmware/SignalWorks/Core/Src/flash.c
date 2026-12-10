@@ -206,16 +206,23 @@ void FlashRecording_Abort(void)
     samplesWritten = 0;
 }
 
-bool FlashRecording_GetInfo(FlashRecordingInfo *info)
+bool FlashRecording_ReadInfo(FlashRecordingInfo *info, bool *valid)
 {
     FlashRecordingHeader header;
-    if (info == NULL || !Flash_Read(RECORDING_HEADER_ADDRESS, &header, sizeof(header)) ||
-        header.valid != RECORDING_VALID || header.info.sampleRate == 0U ||
-        header.info.sampleCount == 0U || header.info.sampleCount > FLASH_RECORDING_MAX_SAMPLES) {
+    if (info == NULL || valid == NULL ||
+        !Flash_Read(RECORDING_HEADER_ADDRESS, &header, sizeof(header))) {
         return false;
     }
     *info = header.info;
+    *valid = header.valid == RECORDING_VALID && header.info.sampleRate != 0U &&
+             header.info.sampleCount != 0U && header.info.sampleCount <= FLASH_RECORDING_MAX_SAMPLES;
     return true;
+}
+
+bool FlashRecording_GetInfo(FlashRecordingInfo *info)
+{
+    bool valid;
+    return FlashRecording_ReadInfo(info, &valid) && valid;
 }
 
 bool FlashRecording_ReadSamples(uint32_t offset, uint16_t *samples, uint32_t count)

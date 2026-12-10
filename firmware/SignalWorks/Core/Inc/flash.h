@@ -23,6 +23,7 @@ bool FlashRecording_Begin(uint32_t sampleRate, uint32_t sampleCount);
 bool FlashRecording_WriteSamples(const uint16_t *samples, uint32_t count);
 bool FlashRecording_Finish(void);
 void FlashRecording_Abort(void);
+bool FlashRecording_ReadInfo(FlashRecordingInfo *info, bool *valid);
 bool FlashRecording_GetInfo(FlashRecordingInfo *info);
 bool FlashRecording_ReadSamples(uint32_t offset, uint16_t *samples, uint32_t count);
 
