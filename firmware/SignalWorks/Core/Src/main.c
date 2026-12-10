@@ -21,7 +21,7 @@
 
 /* Private includes ----------------------------------------------------------*/
 /* USER CODE BEGIN Includes */
-
+#include "fsm.h"
 /* USER CODE END Includes */
 
 /* Private typedef -----------------------------------------------------------*/
@@ -31,7 +31,7 @@
 
 /* Private define ------------------------------------------------------------*/
 /* USER CODE BEGIN PD */
-
+#define RECORDING_TEST_MODE 0
 /* USER CODE END PD */
 
 /* Private macro -------------------------------------------------------------*/
@@ -43,7 +43,7 @@
 UART_HandleTypeDef huart2;
 
 /* USER CODE BEGIN PV */
-
+static RecorderInputs_t recorderInputs;
 /* USER CODE END PV */
 
 /* Private function prototypes -----------------------------------------------*/
@@ -56,7 +56,41 @@ static void MX_USART2_UART_Init(void);
 
 /* Private user code ---------------------------------------------------------*/
 /* USER CODE BEGIN 0 */
+#if RECORDING_TEST_MODE
+static bool SendTestRecording(void)
+{
+  static const uint32_t header[] = {8000, 24000};
+  static const uint16_t samples[] = {2048, 2755, 3048, 2755, 2048, 1341, 1048, 1341};
 
+  if (HAL_UART_Transmit(&huart2, (const uint8_t *)header, sizeof(header), 100) != HAL_OK)
+  {
+    return false;
+  }
+
+  for (uint32_t i = 0; i < header[1]; i += sizeof(samples) / sizeof(samples[0]))
+  {
+    if (HAL_UART_Transmit(&huart2, (const uint8_t *)samples, sizeof(samples), 100) != HAL_OK)
+    {
+      return false;
+    }
+  }
+  return true;
+}
+
+static void PrepareTestRecording(void)
+{
+  recorderInputs.startBtnPressed = true;
+  FSM_Update(&recorderInputs);
+  recorderInputs.prepComplete = true;
+  FSM_Update(&recorderInputs);
+  recorderInputs.startBtnPressed = true;
+  FSM_Update(&recorderInputs);
+  recorderInputs.captureComplete = true;
+  FSM_Update(&recorderInputs);
+  recorderInputs.finalizeComplete = true;
+  FSM_Update(&recorderInputs);
+}
+#endif
 /* USER CODE END 0 */
 
 /**
@@ -90,7 +124,7 @@ int main(void)
   MX_GPIO_Init();
   MX_USART2_UART_Init();
   /* USER CODE BEGIN 2 */
-
+  FSM_Init();
   /* USER CODE END 2 */
 
   /* Infinite loop */
@@ -100,6 +134,34 @@ int main(void)
     /* USER CODE END WHILE */
 
     /* USER CODE BEGIN 3 */
+    uint8_t command;
+    HAL_StatusTypeDef received = HAL_UART_Receive(&huart2, &command, 1, 10);
+    uint32_t uartErrors = USART_ISR_PE | USART_ISR_FE | USART_ISR_NE | USART_ISR_ORE;
+
+    if ((huart2.Instance->ISR & uartErrors) != 0 || HAL_UART_GetError(&huart2) != HAL_UART_ERROR_NONE ||
+        (received != HAL_OK && received != HAL_TIMEOUT))
+    {
+      recorderInputs.systemError = true;
+    }
+    FSM_Update(&recorderInputs);
+
+#if RECORDING_TEST_MODE
+    if (received == HAL_OK && command == 'R')
+    {
+      if (FSM_GetState() == STATE_IDLE)
+      {
+        PrepareTestRecording();
+      }
+      recorderInputs.exportBtnPressed = true;
+      FSM_Update(&recorderInputs);
+      if (FSM_GetState() == STATE_EXPORTING)
+      {
+        recorderInputs.exportComplete = SendTestRecording();
+        recorderInputs.systemError = !recorderInputs.exportComplete;
+        FSM_Update(&recorderInputs);
+      }
+    }
+#endif
   }
   /* USER CODE END 3 */
 }
