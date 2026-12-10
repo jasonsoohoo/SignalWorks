@@ -47,20 +47,29 @@ static bool ReadStatus(uint8_t *status)
     return Transfer(&command, 1, NULL, status, 1);
 }
 
-static bool WaitReady(uint32_t timeout)
+static bool WaitReadyDuringErase(uint32_t timeout, bool (*keepGoing)(void))
 {
     uint32_t start = HAL_GetTick();
+    bool cancelled = false;
     do {
+        if (keepGoing != NULL && !keepGoing()) {
+            cancelled = true;
+        }
         uint8_t status;
         if (!ReadStatus(&status)) {
             return false;
         }
         if ((status & 1U) == 0U) {
-            return true;
+            return !cancelled;
         }
         HAL_Delay(1);
     } while (HAL_GetTick() - start < timeout);
     return false;
+}
+
+static bool WaitReady(uint32_t timeout)
+{
+    return WaitReadyDuringErase(timeout, NULL);
 }
 
 static bool WriteEnable(void)
@@ -97,19 +106,20 @@ bool Flash_Read(uint32_t address, void *data, uint32_t length)
            Transfer(command, sizeof(command), NULL, data, length);
 }
 
-bool Flash_EraseSector(uint32_t address)
+static bool EraseSector(uint32_t address, bool (*keepGoing)(void))
 {
     const uint8_t command[] = {0x20, address >> 16, address >> 8, address};
     if (address >= FLASH_CAPACITY || address % FLASH_SECTOR_SIZE != 0U ||
-        !WaitReady(ERASE_TIMEOUT_MS) || !WriteEnable() ||
+        !WaitReadyDuringErase(ERASE_TIMEOUT_MS, keepGoing) || !WriteEnable() ||
         !Transfer(command, sizeof(command), NULL, NULL, 0) ||
-        !WaitReady(ERASE_TIMEOUT_MS)) {
+        !WaitReadyDuringErase(ERASE_TIMEOUT_MS, keepGoing)) {
         return false;
     }
 
     uint8_t bytes[64];
     for (uint32_t offset = 0; offset < FLASH_SECTOR_SIZE; offset += sizeof(bytes)) {
-        if (!Flash_Read(address + offset, bytes, sizeof(bytes))) {
+        if ((keepGoing != NULL && !keepGoing()) ||
+            !Flash_Read(address + offset, bytes, sizeof(bytes))) {
             return false;
         }
         for (uint32_t i = 0; i < sizeof(bytes); ++i) {
@@ -119,6 +129,11 @@ bool Flash_EraseSector(uint32_t address)
         }
     }
     return true;
+}
+
+bool Flash_EraseSector(uint32_t address)
+{
+    return EraseSector(address, NULL);
 }
 
 bool Flash_Write(uint32_t address, const void *data, uint32_t length)
@@ -145,18 +160,18 @@ bool Flash_Write(uint32_t address, const void *data, uint32_t length)
     return true;
 }
 
-bool FlashRecording_Begin(uint32_t sampleRate, uint32_t sampleCount)
+bool FlashRecording_Begin(uint32_t sampleRate, uint32_t sampleCount, bool (*keepGoing)(void))
 {
     if (sampleRate == 0U || sampleCount == 0U || sampleCount > FLASH_RECORDING_MAX_SAMPLES) {
         return false;
     }
     pending.sampleRate = 0;
-    if (!Flash_IsPresent() || !Flash_EraseSector(RECORDING_HEADER_ADDRESS)) {
+    if (!Flash_IsPresent() || !EraseSector(RECORDING_HEADER_ADDRESS, keepGoing)) {
         return false;
     }
     uint32_t end = RECORDING_DATA_ADDRESS + sampleCount * sizeof(uint16_t);
     for (uint32_t address = RECORDING_DATA_ADDRESS; address < end; address += FLASH_SECTOR_SIZE) {
-        if (!Flash_EraseSector(address)) {
+        if (!EraseSector(address, keepGoing)) {
             return false;
         }
     }
@@ -180,7 +195,7 @@ bool FlashRecording_WriteSamples(const uint16_t *samples, uint32_t count)
     return true;
 }
 
-bool FlashRecording_Finish(void)
+bool FlashRecording_Finish(bool (*keepGoing)(void))
 {
     if (pending.sampleRate == 0U || samplesWritten != pending.sampleCount) {
         return false;
@@ -189,7 +204,8 @@ bool FlashRecording_Finish(void)
     FlashRecording_Abort();
     const uint32_t valid = RECORDING_VALID;
     const uint32_t markerAddress = RECORDING_HEADER_ADDRESS + offsetof(FlashRecordingHeader, valid);
-    if (!Flash_Write(RECORDING_HEADER_ADDRESS, &info, sizeof(info))) {
+    if (!Flash_Write(RECORDING_HEADER_ADDRESS, &info, sizeof(info)) ||
+        (keepGoing != NULL && !keepGoing())) {
         return false;
     }
     if (Flash_Write(markerAddress, &valid, sizeof(valid))) {

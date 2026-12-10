@@ -24,6 +24,7 @@
 #include "fsm.h"
 #include "flash.h"
 #include "recorder.h"
+#include "controls.h"
 /* USER CODE END Includes */
 
 /* Private typedef -----------------------------------------------------------*/
@@ -140,6 +141,7 @@ int main(void)
   /* USER CODE BEGIN 2 */
   FSM_Init();
 #if !RECORDING_TEST_MODE
+  Controls_Init();
   recorderInputs.systemError = !Flash_IsPresent();
 #endif
   /* USER CODE END 2 */
@@ -272,13 +274,28 @@ static void MX_GPIO_Init(void)
   /* GPIO Ports Clock Enable */
   __HAL_RCC_GPIOF_CLK_ENABLE();
   __HAL_RCC_GPIOA_CLK_ENABLE();
+  __HAL_RCC_GPIOB_CLK_ENABLE();
 
   HAL_GPIO_WritePin(FLASH_CS_GPIO_Port, FLASH_CS_Pin, GPIO_PIN_SET);
+  HAL_GPIO_WritePin(GPIOA, LED_RECORDING_Pin | LED_COMPLETE_Pin | LED_ERROR_Pin, GPIO_PIN_RESET);
+  HAL_GPIO_WritePin(LED_READY_GPIO_Port, LED_READY_Pin, GPIO_PIN_RESET);
   GPIO_InitStruct.Pin = FLASH_CS_Pin;
   GPIO_InitStruct.Mode = GPIO_MODE_OUTPUT_PP;
   GPIO_InitStruct.Pull = GPIO_NOPULL;
   GPIO_InitStruct.Speed = GPIO_SPEED_FREQ_LOW;
   HAL_GPIO_Init(FLASH_CS_GPIO_Port, &GPIO_InitStruct);
+
+  GPIO_InitStruct.Pin = LED_RECORDING_Pin | LED_COMPLETE_Pin | LED_ERROR_Pin;
+  HAL_GPIO_Init(GPIOA, &GPIO_InitStruct);
+  GPIO_InitStruct.Pin = LED_READY_Pin;
+  HAL_GPIO_Init(LED_READY_GPIO_Port, &GPIO_InitStruct);
+
+  GPIO_InitStruct.Pin = BTN_ARM_Pin;
+  GPIO_InitStruct.Mode = GPIO_MODE_INPUT;
+  GPIO_InitStruct.Pull = GPIO_PULLUP;
+  HAL_GPIO_Init(BTN_ARM_GPIO_Port, &GPIO_InitStruct);
+  GPIO_InitStruct.Pin = BTN_RESET_Pin;
+  HAL_GPIO_Init(BTN_RESET_GPIO_Port, &GPIO_InitStruct);
 
   /* USER CODE BEGIN MX_GPIO_Init_2 */
 

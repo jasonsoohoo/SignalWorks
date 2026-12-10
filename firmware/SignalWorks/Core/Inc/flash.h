@@ -19,9 +19,9 @@ bool Flash_EraseSector(uint32_t address);
 bool Flash_Write(uint32_t address, const void *data, uint32_t length);
 bool Flash_Read(uint32_t address, void *data, uint32_t length);
 
-bool FlashRecording_Begin(uint32_t sampleRate, uint32_t sampleCount);
+bool FlashRecording_Begin(uint32_t sampleRate, uint32_t sampleCount, bool (*keepGoing)(void));
 bool FlashRecording_WriteSamples(const uint16_t *samples, uint32_t count);
-bool FlashRecording_Finish(void);
+bool FlashRecording_Finish(bool (*keepGoing)(void));
 void FlashRecording_Abort(void);
 bool FlashRecording_ReadInfo(FlashRecordingInfo *info, bool *valid);
 bool FlashRecording_GetInfo(FlashRecordingInfo *info);
