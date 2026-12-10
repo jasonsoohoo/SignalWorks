@@ -186,11 +186,24 @@ bool FlashRecording_Finish(void)
         return false;
     }
     FlashRecordingInfo info = pending;
-    pending.sampleRate = 0;
+    FlashRecording_Abort();
     const uint32_t valid = RECORDING_VALID;
-    return Flash_Write(RECORDING_HEADER_ADDRESS, &info, sizeof(info)) &&
-           Flash_Write(RECORDING_HEADER_ADDRESS + offsetof(FlashRecordingHeader, valid),
-                       &valid, sizeof(valid));
+    const uint32_t markerAddress = RECORDING_HEADER_ADDRESS + offsetof(FlashRecordingHeader, valid);
+    if (!Flash_Write(RECORDING_HEADER_ADDRESS, &info, sizeof(info))) {
+        return false;
+    }
+    if (Flash_Write(markerAddress, &valid, sizeof(valid))) {
+        return true;
+    }
+    const uint32_t invalid = 0;
+    Flash_Write(markerAddress, &invalid, sizeof(invalid));
+    return false;
+}
+
+void FlashRecording_Abort(void)
+{
+    pending.sampleRate = 0;
+    samplesWritten = 0;
 }
 
 bool FlashRecording_GetInfo(FlashRecordingInfo *info)

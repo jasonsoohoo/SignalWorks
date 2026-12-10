@@ -45,6 +45,11 @@ void FSM_Update(RecorderInputs_t *inputs) {
         return;
     }
 
+    if (resetBtnPressed) {
+        currentState = STATE_IDLE;
+        return;
+    }
+
     switch (currentState) {
         case STATE_IDLE:
             if (startBtnPressed) {
@@ -81,8 +86,6 @@ void FSM_Update(RecorderInputs_t *inputs) {
                 currentState = STATE_PREPARING;
             } else if (exportBtnPressed) {
                 currentState = STATE_EXPORTING;
-            } else if (resetBtnPressed) {
-                currentState = STATE_IDLE;
             }
             break;
 
