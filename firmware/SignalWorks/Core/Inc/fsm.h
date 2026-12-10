@@ -25,6 +25,7 @@ typedef struct {
     bool systemError;
     bool prepComplete;
     bool finalizeComplete;
+    bool hardwareFault;
 } RecorderInputs_t;
 
 void FSM_Init(void);
