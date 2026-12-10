@@ -1,10 +1,56 @@
 #include "recorder.h"
 #include "acquisition.h"
 #include "flash.h"
+#include "main.h"
+
+#define EXPORT_CHUNK_SAMPLES 256U
+#define EXPORT_UART_TIMEOUT_MS 250U
+
+extern UART_HandleTypeDef huart2;
 
 static uint32_t samplesSaved;
 static uint32_t nextSequence;
 static bool bufferHeld;
+
+static void DiscardExportRequests(void)
+{
+    __HAL_UART_SEND_REQ(&huart2, UART_RXDATA_FLUSH_REQUEST);
+    __HAL_UART_CLEAR_FLAG(&huart2, UART_CLEAR_PEF | UART_CLEAR_FEF | UART_CLEAR_NEF | UART_CLEAR_OREF);
+}
+
+static bool ReadExportRequest(bool ready)
+{
+    uint32_t flags = huart2.Instance->ISR;
+    if ((flags & (USART_ISR_ORE | USART_ISR_NE | USART_ISR_FE | USART_ISR_PE)) != 0U) {
+        DiscardExportRequests();
+        return false;
+    }
+    if ((flags & USART_ISR_RXNE) == 0U) {
+        return false;
+    }
+    uint8_t command = (uint8_t)huart2.Instance->RDR;
+    return ready && command == 'R';
+}
+
+static bool SendRecording(const FlashRecordingInfo *info)
+{
+    uint32_t header[] = {info->sampleRate, info->sampleCount};
+    if (HAL_UART_Transmit(&huart2, (uint8_t *)header, sizeof(header), EXPORT_UART_TIMEOUT_MS) != HAL_OK) {
+        return false;
+    }
+    uint16_t samples[EXPORT_CHUNK_SAMPLES];
+    for (uint32_t offset = 0; offset < info->sampleCount;) {
+        uint32_t remaining = info->sampleCount - offset;
+        uint32_t count = remaining < EXPORT_CHUNK_SAMPLES ? remaining : EXPORT_CHUNK_SAMPLES;
+        if (!FlashRecording_ReadSamples(offset, samples, count) ||
+            HAL_UART_Transmit(&huart2, (uint8_t *)samples, count * sizeof(*samples),
+                              EXPORT_UART_TIMEOUT_MS) != HAL_OK) {
+            return false;
+        }
+        offset += count;
+    }
+    return true;
+}
 
 static bool CancelRecording(void)
 {
@@ -52,6 +98,11 @@ static bool SaveNextBuffer(void)
 void Recorder_Update(RecorderInputs_t *inputs)
 {
     RecorderState_t previous = FSM_GetState();
+    bool resetting = inputs->resetBtnPressed;
+    bool readyToExport = (previous == STATE_IDLE || previous == STATE_COMPLETE) &&
+                         !inputs->startBtnPressed && !inputs->resetBtnPressed &&
+                         !inputs->systemError && !inputs->hardwareFault;
+    bool requested = ReadExportRequest(readyToExport);
     if (inputs->resetBtnPressed && previous != STATE_IDLE) {
         inputs->startBtnPressed = false;
         if (!CancelRecording()) {
@@ -60,13 +111,28 @@ void Recorder_Update(RecorderInputs_t *inputs)
         }
     }
 
+    FlashRecordingInfo info;
     inputs->exportBtnPressed = false;
+    if (requested) {
+        bool valid;
+        if (!FlashRecording_ReadInfo(&info, &valid)) {
+            inputs->systemError = true;
+        } else {
+            inputs->exportBtnPressed = valid && info.sampleRate == ACQUISITION_RATE &&
+                                       info.sampleCount == ACQUISITION_SAMPLES;
+        }
+    }
+    bool exportAccepted = inputs->exportBtnPressed;
     inputs->exportComplete = false;
     inputs->prepComplete = false;
     inputs->captureComplete = false;
     inputs->finalizeComplete = false;
     FSM_Update(inputs);
-    switch (FSM_GetState()) {
+    if (resetting) {
+        DiscardExportRequests();
+    }
+    RecorderState_t state = FSM_GetState();
+    switch (state) {
         case STATE_PREPARING:
             samplesSaved = 0;
             nextSequence = 0;
@@ -95,6 +161,11 @@ void Recorder_Update(RecorderInputs_t *inputs)
             }
             break;
 
+        case STATE_EXPORTING:
+            inputs->exportComplete = exportAccepted && SendRecording(&info);
+            inputs->systemError = !inputs->exportComplete;
+            break;
+
         case STATE_ERROR:
             if (previous != STATE_ERROR) {
                 CancelRecording();
@@ -108,5 +179,9 @@ void Recorder_Update(RecorderInputs_t *inputs)
     if (inputs->systemError) {
         CancelRecording();
     }
+    bool finishing = inputs->finalizeComplete;
     FSM_Update(inputs);
+    if (finishing || state == STATE_EXPORTING) {
+        DiscardExportRequests();
+    }
 }

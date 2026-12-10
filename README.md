@@ -1,13 +1,13 @@
 ﻿# SignalWorks
 
-SignalWorks is a CPE 185 waveform acquisition and data logging project for the NUCLEO-F303K8. The UART test streams a synthetic waveform of 24,000 samples at a declared 8,000 samples per second; it does not use the ADC or SPI flash.
+SignalWorks records 24,000 samples at 8,000 samples per second on the NUCLEO-F303K8, stores them in SPI flash, and exports them over USB serial.
 
-## Build and test over UART
+## Export a completed recording
 
-1. In STM32CubeIDE, import the existing project from [firmware/SignalWorks](firmware/SignalWorks).
-2. For a synthetic UART test, set `RECORDING_TEST_MODE` to `1` in [main.c](firmware/SignalWorks/Core/Src/main.c). Build and flash the project. Keep the setting at `0` for normal builds.
-3. Install the Python dependencies: `python -m pip install pyserial numpy matplotlib`.
-4. In [recording_reader.py](recording_reader.py), set `PORT` to the board's ST-Link virtual serial port and leave `TEST_MODE` set to `False`. The UART uses 38,400 baud, 8 data bits, no parity, and 1 stop bit.
-5. Run `python recording_reader.py` from the repository root. The reader requests the waveform and saves plots, a sample CSV, and a results summary in the current directory.
+1. Import [firmware/SignalWorks](firmware/SignalWorks) into STM32CubeIDE. Build and flash it with `RECORDING_TEST_MODE` set to `0`.
+2. Install the Python dependencies: `python -m pip install pyserial numpy matplotlib`.
+3. Once a recording is saved in flash, run `python recording_reader.py --port COM3` from the repository root. Replace `COM3` with the board's ST-Link serial port. Export takes about 13 seconds at 38,400 baud, 8N1, and saves a CSV, two plots, and a results summary in the current directory. Export also works after a reset; requests while recording are ignored.
 
-For offline plotting without a board, set Python's `TEST_MODE` to `True` and run the same command.
+To compare against a known sine input, supply its settings, for example `--expected-frequency 1000 --expected-amplitude 1 --expected-offset 1.65` (Hz and volts; amplitude is half the peak-to-peak voltage).
+
+For offline plotting, run `python recording_reader.py --offline`. To test UART without a stored recording, set `RECORDING_TEST_MODE` to `1` in [main.c](firmware/SignalWorks/Core/Src/main.c), then build, flash, and run the reader with `--port`.
