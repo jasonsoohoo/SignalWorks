@@ -23,6 +23,7 @@
 /* USER CODE BEGIN Includes */
 #include "fsm.h"
 #include "flash.h"
+#include "recorder.h"
 /* USER CODE END Includes */
 
 /* Private typedef -----------------------------------------------------------*/
@@ -150,6 +151,7 @@ int main(void)
     /* USER CODE END WHILE */
 
     /* USER CODE BEGIN 3 */
+#if RECORDING_TEST_MODE
     uint8_t command;
     HAL_StatusTypeDef received = HAL_UART_Receive(&huart2, &command, 1, 10);
     uint32_t uartErrors = USART_ISR_PE | USART_ISR_FE | USART_ISR_NE | USART_ISR_ORE;
@@ -161,7 +163,6 @@ int main(void)
     }
     FSM_Update(&recorderInputs);
 
-#if RECORDING_TEST_MODE
     if (received == HAL_OK && command == 'R')
     {
       if (FSM_GetState() == STATE_IDLE)
@@ -177,6 +178,8 @@ int main(void)
         FSM_Update(&recorderInputs);
       }
     }
+#else
+    Recorder_Update(&recorderInputs);
 #endif
   }
   /* USER CODE END 3 */
