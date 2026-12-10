@@ -69,6 +69,18 @@ void Error_Handler(void);
 #define VCP_RX_GPIO_Port GPIOA
 #define FLASH_CS_Pin GPIO_PIN_11
 #define FLASH_CS_GPIO_Port GPIOA
+#define BTN_ARM_Pin GPIO_PIN_12
+#define BTN_ARM_GPIO_Port GPIOA
+#define BTN_RESET_Pin GPIO_PIN_0
+#define BTN_RESET_GPIO_Port GPIOB
+#define LED_READY_Pin GPIO_PIN_1
+#define LED_READY_GPIO_Port GPIOB
+#define LED_RECORDING_Pin GPIO_PIN_8
+#define LED_RECORDING_GPIO_Port GPIOA
+#define LED_COMPLETE_Pin GPIO_PIN_1
+#define LED_COMPLETE_GPIO_Port GPIOA
+#define LED_ERROR_Pin GPIO_PIN_3
+#define LED_ERROR_GPIO_Port GPIOA
 
 /* USER CODE BEGIN Private defines */
 

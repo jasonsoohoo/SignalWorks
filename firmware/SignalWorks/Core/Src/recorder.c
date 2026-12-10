@@ -1,16 +1,26 @@
 #include "recorder.h"
 #include "acquisition.h"
+#include "controls.h"
 #include "flash.h"
 #include "main.h"
 
-#define EXPORT_CHUNK_SAMPLES 256U
-#define EXPORT_UART_TIMEOUT_MS 250U
+#define EXPORT_CHUNK_SAMPLES 64U
+#define EXPORT_UART_TIMEOUT_MS 100U
 
 extern UART_HandleTypeDef huart2;
 
 static uint32_t samplesSaved;
 static uint32_t nextSequence;
 static bool bufferHeld;
+static bool resetDuringWork;
+
+static bool ServiceBusyControls(void)
+{
+    RecorderInputs_t buttons = {0};
+    Controls_Update(&buttons);
+    resetDuringWork |= buttons.resetBtnPressed;
+    return !resetDuringWork;
+}
 
 static void DiscardExportRequests(void)
 {
@@ -35,21 +45,23 @@ static bool ReadExportRequest(bool ready)
 static bool SendRecording(const FlashRecordingInfo *info)
 {
     uint32_t header[] = {info->sampleRate, info->sampleCount};
-    if (HAL_UART_Transmit(&huart2, (uint8_t *)header, sizeof(header), EXPORT_UART_TIMEOUT_MS) != HAL_OK) {
+    if (!ServiceBusyControls() ||
+        HAL_UART_Transmit(&huart2, (uint8_t *)header, sizeof(header), EXPORT_UART_TIMEOUT_MS) != HAL_OK) {
         return false;
     }
     uint16_t samples[EXPORT_CHUNK_SAMPLES];
     for (uint32_t offset = 0; offset < info->sampleCount;) {
         uint32_t remaining = info->sampleCount - offset;
         uint32_t count = remaining < EXPORT_CHUNK_SAMPLES ? remaining : EXPORT_CHUNK_SAMPLES;
-        if (!FlashRecording_ReadSamples(offset, samples, count) ||
+        if (!ServiceBusyControls() || !FlashRecording_ReadSamples(offset, samples, count) ||
+            !ServiceBusyControls() ||
             HAL_UART_Transmit(&huart2, (uint8_t *)samples, count * sizeof(*samples),
                               EXPORT_UART_TIMEOUT_MS) != HAL_OK) {
             return false;
         }
         offset += count;
     }
-    return true;
+    return ServiceBusyControls();
 }
 
 static bool CancelRecording(void)
@@ -63,6 +75,15 @@ static bool CancelRecording(void)
         return Acquisition_ReleaseBuffer();
     }
     return true;
+}
+
+static void ResetRecorder(RecorderInputs_t *inputs)
+{
+    inputs->startBtnPressed = false;
+    if (!CancelRecording() || !Flash_IsPresent()) {
+        inputs->resetBtnPressed = false;
+        inputs->systemError = true;
+    }
 }
 
 static bool AcquisitionFailed(void)
@@ -97,6 +118,8 @@ static bool SaveNextBuffer(void)
 
 void Recorder_Update(RecorderInputs_t *inputs)
 {
+    Controls_Update(inputs);
+    resetDuringWork = false;
     RecorderState_t previous = FSM_GetState();
     bool resetting = inputs->resetBtnPressed;
     bool readyToExport = (previous == STATE_IDLE || previous == STATE_COMPLETE) &&
@@ -104,11 +127,7 @@ void Recorder_Update(RecorderInputs_t *inputs)
                          !inputs->systemError && !inputs->hardwareFault;
     bool requested = ReadExportRequest(readyToExport);
     if (inputs->resetBtnPressed && previous != STATE_IDLE) {
-        inputs->startBtnPressed = false;
-        if (!CancelRecording()) {
-            inputs->resetBtnPressed = false;
-            inputs->systemError = true;
-        }
+        ResetRecorder(inputs);
     }
 
     FlashRecordingInfo info;
@@ -136,7 +155,9 @@ void Recorder_Update(RecorderInputs_t *inputs)
         case STATE_PREPARING:
             samplesSaved = 0;
             nextSequence = 0;
-            inputs->prepComplete = FlashRecording_Begin(ACQUISITION_RATE, ACQUISITION_SAMPLES);
+            inputs->prepComplete = FlashRecording_Begin(ACQUISITION_RATE, ACQUISITION_SAMPLES,
+                                                       ServiceBusyControls) &&
+                                   ServiceBusyControls();
             inputs->systemError = !inputs->prepComplete;
             break;
 
@@ -156,7 +177,9 @@ void Recorder_Update(RecorderInputs_t *inputs)
                 inputs->systemError = true;
             } else if (Acquisition_GetStatus() == ACQUISITION_COMPLETE) {
                 inputs->finalizeComplete = samplesSaved == ACQUISITION_SAMPLES &&
-                                           FlashRecording_Finish();
+                                           ServiceBusyControls() &&
+                                           FlashRecording_Finish(ServiceBusyControls) &&
+                                           ServiceBusyControls();
                 inputs->systemError = !inputs->finalizeComplete;
             }
             break;
@@ -176,12 +199,16 @@ void Recorder_Update(RecorderInputs_t *inputs)
             return;
     }
 
-    if (inputs->systemError) {
+    if (resetDuringWork) {
+        inputs->resetBtnPressed = true;
+        inputs->systemError = false;
+        ResetRecorder(inputs);
+    } else if (inputs->systemError) {
         CancelRecording();
     }
     bool finishing = inputs->finalizeComplete;
     FSM_Update(inputs);
-    if (finishing || state == STATE_EXPORTING) {
+    if (finishing || state == STATE_EXPORTING || resetDuringWork) {
         DiscardExportRequests();
     }
 }
