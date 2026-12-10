@@ -28,11 +28,14 @@ if TEST_MODE:
     ).tobytes()
 
 else: #for when TEST_MoDe is false-----> using stm32 UART
-    with serial.Serial(PORT, BAUD_RATE, timeout=30) as stm32:
+    with serial.Serial(PORT, BAUD_RATE, timeout=30, write_timeout=2) as stm32:
         stm32.reset_input_buffer()
-        stm32.write(b'R')
+        if stm32.write(b'R') != 1:
+            raise OSError("Could not send recording request")
 
         header = stm32.read(8)
+        if len(header) != 8:
+            raise ValueError("Incomplete recording header; check the port and firmware test mode")
         sample_rate, sample_count = struct.unpack("<II", header)
         print("Raw header:", header.hex())
         print("Received sample rate:", sample_rate)

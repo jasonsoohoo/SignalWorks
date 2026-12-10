@@ -22,8 +22,6 @@ void FSM_Update(RecorderInputs_t *inputs) {
     bool exportBtnPressed = inputs->exportBtnPressed;
     bool exportComplete   = inputs->exportComplete;
     bool resetBtnPressed  = inputs->resetBtnPressed;
-
-
     inputs->startBtnPressed  = false;
     inputs->prepComplete     = false;
     inputs->captureComplete  = false;
@@ -31,7 +29,16 @@ void FSM_Update(RecorderInputs_t *inputs) {
     inputs->exportBtnPressed = false;
     inputs->exportComplete   = false;
     inputs->resetBtnPressed  = false;
+    if (inputs->hardwareFault) {
+        currentState = STATE_ERROR;
+        return;
+    }
 
+    if (resetBtnPressed && currentState == STATE_ERROR) {
+        inputs->systemError = false;
+        currentState = STATE_IDLE;
+        return;
+    }
 
     if (inputs->systemError) {
         currentState = STATE_ERROR;
@@ -54,8 +61,6 @@ void FSM_Update(RecorderInputs_t *inputs) {
         case STATE_READY:
             if (startBtnPressed) {
                 currentState = STATE_RECORDING;
-            } else if (exportBtnPressed) {
-                currentState = STATE_EXPORTING;
             }
             break;
 
@@ -88,10 +93,6 @@ void FSM_Update(RecorderInputs_t *inputs) {
             break;
 
         case STATE_ERROR:
-            if (resetBtnPressed) {
-                inputs->systemError = false;
-                currentState = STATE_IDLE;
-            }
             break;
 
         default:
