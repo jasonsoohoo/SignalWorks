@@ -36,3 +36,9 @@ A fault in any state enters ERROR. RESET from any other state returns to IDLE if
 To compare against a known sine input, supply its settings, for example `--expected-frequency 1000 --expected-amplitude 1 --expected-offset 1.65` (Hz and volts; amplitude is half the peak-to-peak voltage).
 
 For offline plotting, run `python recording_reader.py --offline`. To test UART without a stored recording, set `RECORDING_TEST_MODE` to `1` in [main.c](firmware/SignalWorks/Core/Src/main.c), then build, flash, and run the reader with `--port`.
+
+## Run the hardware bench suite
+
+See [the bench guide](bench_tests/README.md) to build and flash a bench-enabled recorder,
+run the sine and square test cases with the JDS6600 and Rigol DHO802, and save
+scope screenshots, raw captures, and test results for the report.

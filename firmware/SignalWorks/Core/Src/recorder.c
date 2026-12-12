@@ -28,19 +28,40 @@ static void DiscardExportRequests(void)
     __HAL_UART_CLEAR_FLAG(&huart2, UART_CLEAR_PEF | UART_CLEAR_FEF | UART_CLEAR_NEF | UART_CLEAR_OREF);
 }
 
-static bool ReadExportRequest(bool ready)
+static uint8_t ReadCommand(void)
 {
     uint32_t flags = huart2.Instance->ISR;
     if ((flags & (USART_ISR_ORE | USART_ISR_NE | USART_ISR_FE | USART_ISR_PE)) != 0U) {
         DiscardExportRequests();
-        return false;
+        return 0U;
     }
     if ((flags & USART_ISR_RXNE) == 0U) {
-        return false;
+        return 0U;
     }
-    uint8_t command = (uint8_t)huart2.Instance->RDR;
-    return ready && command == 'R';
+    return (uint8_t)huart2.Instance->RDR;
 }
+
+#if defined(SIGNALWORKS_BENCH_UART) && SIGNALWORKS_BENCH_UART
+static void HandleBenchCommand(uint8_t command, RecorderState_t state, RecorderInputs_t *inputs)
+{
+    if (command == '?') {
+        // Wire codes are stable even if the enum ordering changes.
+        static const uint8_t codes[] = {
+            [STATE_IDLE] = 'I', [STATE_PREPARING] = 'P', [STATE_READY] = 'Y',
+            [STATE_RECORDING] = 'G', [STATE_FINALIZING] = 'F', [STATE_COMPLETE] = 'C',
+            [STATE_EXPORTING] = 'X', [STATE_ERROR] = 'E',
+        };
+        uint8_t reply[] = {'S', 'W', 'B', '1', codes[state], '\n'};
+        HAL_UART_Transmit(&huart2, reply, sizeof(reply), 5U);
+        return;
+    }
+    if (!inputs->resetBtnPressed && !inputs->systemError && !inputs->hardwareFault) {
+        inputs->startBtnPressed |=
+            (command == 'A' && (state == STATE_IDLE || state == STATE_COMPLETE)) ||
+            (command == 'G' && state == STATE_READY);
+    }
+}
+#endif
 
 static bool SendRecording(const FlashRecordingInfo *info)
 {
@@ -121,11 +142,15 @@ void Recorder_Update(RecorderInputs_t *inputs)
     Controls_Update(inputs);
     resetDuringWork = false;
     RecorderState_t previous = FSM_GetState();
+    uint8_t command = ReadCommand();
+#if defined(SIGNALWORKS_BENCH_UART) && SIGNALWORKS_BENCH_UART
+    HandleBenchCommand(command, previous, inputs);
+#endif
     bool resetting = inputs->resetBtnPressed;
     bool readyToExport = (previous == STATE_IDLE || previous == STATE_COMPLETE) &&
                          !inputs->startBtnPressed && !inputs->resetBtnPressed &&
                          !inputs->systemError && !inputs->hardwareFault;
-    bool requested = ReadExportRequest(readyToExport);
+    bool requested = readyToExport && command == 'R';
     if (inputs->resetBtnPressed && previous != STATE_IDLE) {
         ResetRecorder(inputs);
     }
